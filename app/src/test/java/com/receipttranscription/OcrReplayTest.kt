@@ -26,6 +26,10 @@ class OcrReplayTest {
             n++; if (okD) d++; if (okS) s++; if (okA) a++; if (okD && okS && okA) all++
             if (!(okD && okS && okA)) out.append("MISS ${c[0]} exp ${c[1]} ${c[2]} ${c[3]} got ${r.date} ${r.si} ${r.amount}\n")
         }
+        val stores = texts.values.map { ReceiptParser.parse(it) }
+        out.append("TIN first: " + stores.groupingBy { it.tins.firstOrNull() }.eachCount().entries.sortedByDescending { it.value }.take(6) + "\n")
+        out.append("TIN any 211-142-520-000: " + stores.count { "211-142-520-000" in it.tins } + "\n")
+        out.append("Store: " + stores.groupingBy { it.establishment }.eachCount().entries.sortedByDescending { it.value }.take(8) + "\n")
         out.append("REPLAY n=$n all=$all date=$d si=$s amount=$a\n")
         File(System.getProperty("java.io.tmpdir"), "ocr_replay.txt").writeText(out.toString())
         println(out)

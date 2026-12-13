@@ -34,6 +34,9 @@ jobs:
           echo "RELEASE_KEYSTORE=$RUNNER_TEMP/signing/release.jks" >> "$GITHUB_ENV"
           echo "RELEASE_KEYSTORE_PASSWORD=$(cat "$RUNNER_TEMP/signing/storepass.txt")" >> "$GITHUB_ENV"
 
+      - name: Chrome extension importer reads the app's exports
+        run: node extension/test/importer.test.mjs app/build/export-samples/Receipts_2026-12.csv app/build/export-samples/Receipts_2026-12.xlsx
+
       - name: Build APKs
         run: ./gradlew --no-daemon assembleDebug assembleRelease
 
@@ -148,6 +151,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+
       - uses: actions/download-artifact@v5
         with:
           name: ReceiptTranscription-apk
@@ -158,8 +163,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp apk/release/app-release.apk ReceiptTranscription.apk
-          gh release create "v1.0.${{ github.run_number }}" ReceiptTranscription.apk \
+          # Chrome extension: version follows the build number
+          jq --arg v "1.0.${{ github.run_number }}" '.version = $v' extension/manifest.json > m.json && mv m.json extension/manifest.json
+          (cd extension && zip -qr ../ReceiptFiller-Chrome.zip . -x 'test/*')
+          gh release create "v1.0.${{ github.run_number }}" ReceiptTranscription.apk ReceiptFiller-Chrome.zip \
             --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest \
             --title "Receipt Transcription 1.0.${{ github.run_number }}" \
-            --notes "Install: open this file on your Android phone (Android 7.0+) and allow installing from your browser/files app when asked. Built from ${GITHUB_SHA::7}; passed the unit tests and the emulator tests."
+            --notes "**Phone app:** open ReceiptTranscription.apk on your Android phone (Android 7.0+) and allow installing from your browser/files app when asked. **Chrome extension:** download ReceiptFiller-Chrome.zip, unzip it, open chrome://extensions, turn on Developer mode, click Load unpacked and pick the unzipped folder. Built from ${GITHUB_SHA::7}; passed the unit tests and the emulator tests."
           echo "::notice title=download::https://github.com/${{ github.repository }}/releases/latest/download/ReceiptTranscription.apk"
+          echo "::notice title=extension::https://github.com/${{ github.repository }}/releases/latest/download/ReceiptFiller-Chrome.zip"

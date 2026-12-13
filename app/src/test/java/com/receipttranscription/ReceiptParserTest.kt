@@ -104,4 +104,20 @@ class ReceiptParserTest {
         assertEquals("0000955019", r.si)
         assertEquals("0000955564", ReceiptParser.parse("57# 000955564").si)
     }
+
+    @Test
+    fun establishmentAndTin() {
+        val r = ReceiptParser.parse("""
+            2PETRON
+            TRIKEN PETRON | SERVICENTER
+            Dealer: Kendrick O. Chua
+            VAT REG TIN: 211142-520-00O
+            SALES INVOICE
+            SMARTPETRO INC.
+            VAT REG TIN: 007-845-312-00000
+        """.trimIndent())
+        assertEquals("TRIKEN PETRON SERVICENTER", r.establishment)
+        assertEquals(listOf("211-142-520-000", "007-845-312-00000"), r.tins)
+        assertEquals("211-142-520-000", ReceiptParser.normalizeTin("2211-142-520-000"))
+    }
 }

@@ -14,6 +14,8 @@ data class Receipt(
     val si: String,
     val amount: Double,
     val period: String, // reimbursement month, "YYYY-MM"
+    val establishment: String = "",
+    val tin: String = "",  // TIN of the establishment, e.g. 211-142-520-000
 )
 
 /** Reimbursement periods are calendar months, stored as "YYYY-MM". */
@@ -55,6 +57,8 @@ class ReceiptStore(context: Context) {
                     amount = o.getDouble("amount"),
                     // receipts saved before periods existed go to the month of their date
                     period = o.optString("period").ifEmpty { Periods.ofDate(date) ?: Periods.current() },
+                    establishment = o.optString("establishment"),
+                    tin = o.optString("tin"),
                 )
             }
         }.getOrDefault(emptyList())
@@ -66,6 +70,7 @@ class ReceiptStore(context: Context) {
             arr.put(
                 JSONObject().put("id", it.id).put("date", it.date).put("si", it.si)
                     .put("amount", it.amount).put("period", it.period)
+                    .put("establishment", it.establishment).put("tin", it.tin)
             )
         }
         val tmp = File(file.parentFile, "receipts.json.tmp")

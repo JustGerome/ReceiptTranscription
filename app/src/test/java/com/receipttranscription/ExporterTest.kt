@@ -8,15 +8,23 @@ import java.util.zip.ZipInputStream
 
 class ExporterTest {
     private val receipts = listOf(
-        Receipt(1, "12/12/2026", "0000955602", 250.0, "2026-12"),
+        Receipt(1, "12/12/2026", "0000955602", 250.0, "2026-12", "TRIKEN PETRON SERVICENTER", "211-142-520-000"),
         Receipt(2, "12/11/2026", "0000955037", 120.0, "2026-12"),
     )
 
     @Test fun csvSortedWithTotal() {
         val lines = Exporter.csv(receipts).trim().lines()
-        assertEquals("Date,SI,Amount", lines[0])
-        assertEquals("12/11/2026,=\"0000955037\",120.00", lines[1])
-        assertEquals(",TOTAL,370.00", lines.last())
+        assertEquals("Date,SI,Amount,Establishment,TIN", lines[0])
+        assertEquals("12/11/2026,=\"0000955037\",120.00,,", lines[1])
+        assertEquals("12/12/2026,=\"0000955602\",250.00,TRIKEN PETRON SERVICENTER,211-142-520-000", lines[2])
+        assertEquals(",TOTAL,370.00,,", lines.last())
+    }
+
+    /** Sample exports for the Chrome extension's importer test (extension/test). */
+    @Test fun writeSamples() {
+        val dir = java.io.File("build/export-samples").apply { mkdirs() }
+        java.io.File(dir, "Receipts_2026-12.csv").writeText(Exporter.csv(receipts))
+        java.io.File(dir, "Receipts_2026-12.xlsx").outputStream().use { Exporter.xlsx(receipts, it, "December 2026") }
     }
 
     @Test fun xlsxHasAllParts() {

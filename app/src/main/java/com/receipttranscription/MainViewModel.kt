@@ -17,6 +17,8 @@ data class Draft(
     val date: String = "",
     val si: String = "",
     val amount: String = "",
+    val establishment: String = "",
+    val tin: String = "",
     val photo: String? = null,   // uri of the photo it was read from
     val note: String? = null,    // e.g. "Couldn't read the SI"
 )
@@ -65,10 +67,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun newManual() { queue = queue + Draft(period = period) }
+    /** Store names you have confirmed, by TIN: OCR garbles names, so a known TIN fills in the right one. */
+    fun storeBook(): Map<String, String> =
+        receipts.filter { it.tin.isNotBlank() && it.establishment.isNotBlank() }
+            .sortedBy { it.id }.associate { it.tin to it.establishment }
+
+    private fun lastStore(): Receipt? = receipts.filter { it.tin.isNotBlank() || it.establishment.isNotBlank() }.maxByOrNull { it.id }
+
+    fun newManual() {
+        val last = lastStore()
+        queue = queue + Draft(period = period, establishment = last?.establishment.orEmpty(), tin = last?.tin.orEmpty())
+    }
 
     fun edit(r: Receipt) {
-        queue = listOf(Draft(r.period, r.id, r.date, r.si, formatAmount(r.amount))) + queue
+        queue = listOf(Draft(r.period, r.id, r.date, r.si, formatAmount(r.amount), r.establishment, r.tin)) + queue
     }
 
     /** Saves the first draft in the queue. Returns an error to show, or null when saved. */
@@ -76,15 +88,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val date = d.date.trim()
         val si = d.si.trim()
         val amount = d.amount.replace(",", "").trim().toDoubleOrNull()
+        val establishment = d.establishment.trim()
+        val tin = d.tin.trim()
         if (Exporter.isoDate(date) == null) return "Enter the date as MM/DD/YYYY"
         if (si.isEmpty()) return "Enter the SI number"
         if (amount == null || amount <= 0) return "Enter the amount"
         receipts = if (d.editingId != null) {
             receipts.map {
-                if (it.id == d.editingId) it.copy(date = date, si = si, amount = amount, period = d.period) else it
+                if (it.id == d.editingId) it.copy(date = date, si = si, amount = amount, period = d.period, establishment = establishment, tin = tin) else it
             }
         } else {
-            receipts + Receipt(System.currentTimeMillis() + receipts.size, date, si, amount, d.period)
+            receipts + Receipt(System.currentTimeMillis() + receipts.size, date, si, amount, d.period, establishment, tin)
         }
         store.save(receipts)
         queue = queue.drop(1)
@@ -119,8 +133,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (si == null) add("SI")
             if (amount == null) add("amount")
         }
+        val book = storeBook()
+        val last = lastStore()
+        val tin = tins.firstOrNull { it in book } ?: tins.firstOrNull() ?: last?.tin.orEmpty()
+        val store = book[tin] ?: establishment ?: last?.establishment.orEmpty()
         return Draft(
             period = target,
+            establishment = store,
+            tin = tin,
             date = date.orEmpty(),
             si = si.orEmpty(),
             amount = amount?.let { formatAmount(it) }.orEmpty(),

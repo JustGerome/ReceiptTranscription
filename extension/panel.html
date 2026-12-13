@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Receipt Filler</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header>
+  <h1>Receipt Filler</h1>
+  <p class="sub">for Beneficios · File Receipts</p>
+</header>
+
+<section id="page" class="card muted">Checking the open tab…</section>
+
+<section class="card">
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+    <strong>Choose the app's export</strong>
+    <span>Receipts_YYYY-MM.xlsx or .csv · or drop it here</span>
+  </label>
+  <p id="fileinfo" class="muted small"></p>
+  <p id="error" class="error" hidden></p>
+</section>
+
+<section class="card" id="defaults" hidden>
+  <p class="small muted">Used for receipts without an establishment or TIN in the file:</p>
+  <input id="defStore" placeholder="Establishment name" maxlength="50">
+  <input id="defTin" placeholder="TIN, e.g. 211-142-520-000" inputmode="numeric">
+</section>
+
+<section id="list" hidden>
+  <div class="summary">
+    <div><span id="selCount">0</span> selected</div>
+    <div class="total" id="selTotal">₱0.00</div>
+  </div>
+  <p id="balanceWarn" class="error small" hidden></p>
+  <div class="tools small">
+    <a href="#" id="all">Select all</a> · <a href="#" id="none">None</a>
+  </div>
+  <table>
+    <thead><tr><th></th><th>Date</th><th>O.R. / SI</th><th class="r">Amount</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</section>
+
+<footer>
+  <button id="fill" disabled>Fill the table</button>
+  <p class="small muted center">Fills rows on the page. You review and press <b>SUBMIT</b> yourself.</p>
+  <p id="result" class="small"></p>
+  <p class="small muted center"><a href="#" id="forget">Forget filled-receipt history</a></p>
+</footer>
+<script type="module" src="panel.js"></script>
+</body>
+</html>

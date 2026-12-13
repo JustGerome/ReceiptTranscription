@@ -5,6 +5,8 @@ data class ParsedReceipt(
     val date: String? = null,   // MM/DD/YYYY, as printed on the receipt
     val si: String? = null,     // sales invoice number, digits only
     val amount: Double? = null, // total including VAT
+    val establishment: String? = null, // best guess at the store name; OCR often garbles it
+    val tins: List<String> = emptyList(), // TINs printed on the receipt, in reading order
 ) {
     val foundCount: Int get() = listOf(date, si, amount).count { it != null }
     val isComplete: Boolean get() = foundCount == 3
@@ -45,8 +47,36 @@ object ReceiptParser {
             date = findDate(lines),
             si = findSi(lines),
             amount = findAmount(lines),
+            establishment = findEstablishment(lines),
+            tins = findTins(lines),
         )
     }
+
+    // "VAT REG TIN: 211-142-520-000", "TIN: 211142-520-000", "TIW: 007-645-312-00000"
+    private val tinRegex = Regex("""(?i)\bT\s*[I1l]\s*[NW]\s*[:;.]?\s*([0-9OoS][0-9OoS\- ]{8,22})""")
+
+    /** TINs as 000-000-000-000(00); the store's and others (e.g. the POS supplier's in the footer). */
+    internal fun findTins(lines: List<String>): List<String> =
+        lines.flatMap { line -> tinRegex.findAll(line).mapNotNull { normalizeTin(it.groupValues[1]) }.toList() }.distinct()
+
+    internal fun normalizeTin(raw: String): String? {
+        val firstGroup = raw.trim().split('-', ' ').firstOrNull().orEmpty()
+        var d = normalizeDigits(raw).filter { it.isDigit() }
+        // "2211-142-520-000" / "2 211-142-520-000": a doubled first digit
+        if (d.length == 13 && (firstGroup.length == 4 || (firstGroup.length == 1 && d[0] == d[1]))) d = d.drop(1)
+        if (d.length !in 12..14) return null
+        return "${d.substring(0, 3)}-${d.substring(3, 6)}-${d.substring(6, 9)}-${d.substring(9)}"
+    }
+
+    private val storeWords = Regex("""(?i)servi|station|center|centre|gas|fuel|petron|shell|caltex|seaoil|phoenix|unioil|cleanfuel|jetti|flying\s*v|total""")
+    private val notStore = Regex("""(?i)invoice|tin\b|vat|total|dealer|building|street|\bst\b|city|brgy|inc\.|cashier|payment|amount|accred|issued""")
+
+    /** The line that looks most like the store's name, e.g. "TRIKEN PETRON SERVICENTER". */
+    internal fun findEstablishment(lines: List<String>): String? =
+        lines.filter { storeWords.containsMatchIn(it) && !notStore.containsMatchIn(it) }
+            .filter { l -> l.count { it.isLetter() } >= 8 && l.count { it.isLetter() } * 10 >= l.length * 7 }
+            .maxByOrNull { l -> (if (Regex("(?i)servi|station").containsMatchIn(l)) 100 else 0) + l.length }
+            ?.replace(Regex("""\s*[|:]\s*"""), " ")?.replace(Regex("""\s+"""), " ")?.trim()
 
     /** The receipt's own date: the newest valid date, skipping "Date Issued" footer lines. */
     internal fun findDate(lines: List<String>): String? {

@@ -328,6 +328,8 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
     var date by remember(draft) { mutableStateOf(draft.date) }
     var si by remember(draft) { mutableStateOf(draft.si) }
     var amount by remember(draft) { mutableStateOf(draft.amount) }
+    var store by remember(draft) { mutableStateOf(draft.establishment) }
+    var tin by remember(draft) { mutableStateOf(draft.tin) }
     val target = draft.period
     var error by remember(draft) { mutableStateOf<String?>(null) }
     val editing = draft.editingId != null
@@ -361,7 +363,7 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
                     Text(if (editing) "Cancel" else "Skip")
                 }
                 Button(
-                    onClick = { error = vm.saveDraft(draft.copy(date = date, si = si, amount = amount, period = target)) },
+                    onClick = { error = vm.saveDraft(draft.copy(date = date, si = si, amount = amount, period = target, establishment = store, tin = tin)) },
                     modifier = Modifier.weight(1f).height(52.dp).testTag("save"),
                 ) { Text(if (editing) "Save" else "Approve") }
             }
@@ -389,6 +391,15 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
             OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₱)") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth().testTag("amount"))
+            OutlinedTextField(store, { store = it }, label = { Text("Establishment") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("establishment"))
+            OutlinedTextField(tin, { v ->
+                    tin = v.filter { it.isDigit() || it == '-' }
+                    // a TIN you have used before brings back its store name
+                    vm.storeBook()[tin]?.let { store = it }
+                }, label = { Text("TIN of establishment") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth().testTag("tin"))
 
             error?.let { Text(it, color = WarnRed) }
             if (editing) {

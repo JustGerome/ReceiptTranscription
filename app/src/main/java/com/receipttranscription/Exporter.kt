@@ -7,22 +7,26 @@ import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** Writes receipts as CSV or as a small Excel (.xlsx) workbook: Date, SI, Amount and a total row. */
+/** Writes receipts as CSV or as a small Excel (.xlsx) workbook: Date, SI, Amount, Establishment, TIN and a total row. */
 object Exporter {
 
     fun sorted(receipts: List<Receipt>): List<Receipt> =
         receipts.sortedWith(compareBy<Receipt> { isoDate(it.date) ?: it.date }.thenBy { it.si })
 
     fun csv(receipts: List<Receipt>): String = buildString {
-        append("Date,SI,Amount\r\n")
+        append("Date,SI,Amount,Establishment,TIN\r\n")
         sorted(receipts).forEach {
             append(it.date).append(',')
             // ="0000955037" keeps the leading zeros when the CSV is opened in Excel
             append("=\"").append(it.si).append("\",")
-            append(String.format(Locale.US, "%.2f", it.amount)).append("\r\n")
+            append(String.format(Locale.US, "%.2f", it.amount)).append(',')
+            append(csvText(it.establishment)).append(',')
+            append(it.tin).append("\r\n")
         }
-        append(",TOTAL,").append(String.format(Locale.US, "%.2f", receipts.sumOf { it.amount })).append("\r\n")
+        append(",TOTAL,").append(String.format(Locale.US, "%.2f", receipts.sumOf { it.amount })).append(",,\r\n")
     }
+
+    private fun csvText(s: String) = if (s.any { it == ',' || it == '"' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
     fun xlsx(receipts: List<Receipt>, out: OutputStream, sheetName: String = "Receipts") {
         val rows = sorted(receipts)
@@ -45,9 +49,9 @@ object Exporter {
         append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
         append("""<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
-        append("""<cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="16" customWidth="1"/><col min="3" max="3" width="14" customWidth="1"/></cols>""")
+        append("""<cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="16" customWidth="1"/><col min="3" max="3" width="14" customWidth="1"/><col min="4" max="4" width="32" customWidth="1"/><col min="5" max="5" width="20" customWidth="1"/></cols>""")
         append("<sheetData>")
-        append("""<row r="1">${str("A1", "Date", 1)}${str("B1", "SI", 1)}${str("C1", "Amount", 1)}</row>""")
+        append("""<row r="1">${str("A1", "Date", 1)}${str("B1", "SI", 1)}${str("C1", "Amount", 1)}${str("D1", "Establishment", 1)}${str("E1", "TIN", 1)}</row>""")
         rows.forEachIndexed { i, r ->
             val n = i + 2
             append("""<row r="$n">""")
@@ -55,6 +59,8 @@ object Exporter {
             if (serial != null) append("""<c r="A$n" s="2"><v>$serial</v></c>""") else append(str("A$n", r.date, 0))
             append(str("B$n", r.si, 4))
             append("""<c r="C$n" s="3"><v>${String.format(Locale.US, "%.2f", r.amount)}</v></c>""")
+            append(str("D$n", r.establishment, 0))
+            append(str("E$n", r.tin, 0))
             append("</row>")
         }
         val t = rows.size + 2

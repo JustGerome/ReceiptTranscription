@@ -30,3 +30,19 @@ create your own keystore and set it in `app/build.gradle.kts`.
 - `OcrAccuracyTest`: runs the real OCR on an Android emulator in the `device-test` job.
   To measure accuracy on your own photos locally, put them in `app/src/androidTest/assets/receipts/`
   with an `expected.csv` (`n,date,si,amount,file`). That folder is git-ignored.
+
+
+## Chrome extension: Receipt Filler for Beneficios
+
+`extension/` fills the Beneficios **File Receipts** table from the app's export.
+
+1. In the app: ⋮ → **Export period to Excel** (or CSV) and send the file to your computer.
+2. Install the extension: download `ReceiptFiller-Chrome.zip` from the
+   [latest release](https://github.com/JustGerome/ReceiptTranscription/releases/latest), unzip it,
+   open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, pick the folder.
+3. Open Beneficios → your benefit → **File Receipts**, click the extension icon, choose the file.
+4. Untick any receipt you don't want, check the total against your balance, click **Fill**.
+5. Review the table and press **SUBMIT** yourself. The extension never submits.
+
+It remembers which SIs it has filled, so a receipt is flagged if you try to file it twice.
+Works in Chrome, Edge and Brave (version 116+).
