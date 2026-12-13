@@ -76,10 +76,11 @@ jobs:
           disable-animations: true
           script: |
             adb logcat -c || true
-            ./gradlew --no-daemon connectedDebugAndroidTest > gradle.txt 2>&1 || (tail -60 gradle.txt; adb logcat -d > logcat.txt; adb pull /sdcard/Android/data/com.receipttranscription/files/screens screens; exit 1)
+            ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true > gradle.txt 2>&1 || echo failed > test_failed
             adb logcat -d > logcat.txt
             adb pull /sdcard/Android/data/com.receipttranscription/files/screens screens || true
             adb pull /sdcard/Android/data/com.receipttranscription/files/ocr ocr || true
+            if [ -f test_failed ]; then tail -60 gradle.txt; exit 1; fi
 
       - name: Report test results
         if: always()
