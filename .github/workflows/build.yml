@@ -161,14 +161,19 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: v1.0.${{ github.run_number }}
         run: |
-          cp apk/release/app-release.apk ReceiptTranscription.apk
+          set -x
+          report() { echo "::error title=release failed at: $1::$(tail -c 900 log.txt | tr '\n' ' ')"; exit 1; }
+          find apk -type f > log.txt 2>&1; echo "::notice title=artifact files::$(tr '\n' ' ' < log.txt)"
+          cp "$(find apk -name app-release.apk | head -1)" ReceiptTranscription.apk > log.txt 2>&1 || report "copy apk"
           # Chrome extension: version follows the build number
-          jq --arg v "1.0.${{ github.run_number }}" '.version = $v' extension/manifest.json > m.json && mv m.json extension/manifest.json
-          (cd extension && zip -qr ../ReceiptFiller-Chrome.zip . -x 'test/*')
-          gh release create "v1.0.${{ github.run_number }}" ReceiptTranscription.apk ReceiptFiller-Chrome.zip \
+          jq --arg v "1.0.${{ github.run_number }}" '.version = $v' extension/manifest.json > m.json 2> log.txt && mv m.json extension/manifest.json || report "manifest"
+          (cd extension && zip -qr ../ReceiptFiller-Chrome.zip . -x 'test/*') > log.txt 2>&1 || report "zip"
+          gh release create "$TAG" ReceiptTranscription.apk ReceiptFiller-Chrome.zip \
             --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest \
             --title "Receipt Transcription 1.0.${{ github.run_number }}" \
-            --notes "**Phone app:** open ReceiptTranscription.apk on your Android phone (Android 7.0+) and allow installing from your browser/files app when asked. **Chrome extension:** download ReceiptFiller-Chrome.zip, unzip it, open chrome://extensions, turn on Developer mode, click Load unpacked and pick the unzipped folder. Built from ${GITHUB_SHA::7}; passed the unit tests and the emulator tests."
+            --notes "**Phone app:** open ReceiptTranscription.apk on your Android phone (Android 7.0+) and allow installing from your browser/files app when asked. **Chrome extension:** download ReceiptFiller-Chrome.zip, unzip it, open chrome://extensions, turn on Developer mode, click Load unpacked and pick the unzipped folder. Built from ${GITHUB_SHA::7}; passed the unit tests and the emulator tests." \
+            > log.txt 2>&1 || report "gh release create"
           echo "::notice title=download::https://github.com/${{ github.repository }}/releases/latest/download/ReceiptTranscription.apk"
           echo "::notice title=extension::https://github.com/${{ github.repository }}/releases/latest/download/ReceiptFiller-Chrome.zip"
