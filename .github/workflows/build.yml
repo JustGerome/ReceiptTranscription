@@ -22,6 +22,18 @@ jobs:
       - name: Unit tests (receipt parser, Excel export)
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      - name: Unlock the app's signing key
+        env:
+          RECEIPTS_KEY: ${{ secrets.RECEIPTS_KEY }}
+        run: |
+          [ -n "$RECEIPTS_KEY" ] || { echo "No secret: release APK uses the debug key"; exit 0; }
+          mkdir -p "$RUNNER_TEMP/signing"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in testdata/signing.tar.gz.enc -pass env:RECEIPTS_KEY \
+            | tar -xz -C "$RUNNER_TEMP/signing"
+          echo "::add-mask::$(cat "$RUNNER_TEMP/signing/storepass.txt")"
+          echo "RELEASE_KEYSTORE=$RUNNER_TEMP/signing/release.jks" >> "$GITHUB_ENV"
+          echo "RELEASE_KEYSTORE_PASSWORD=$(cat "$RUNNER_TEMP/signing/storepass.txt")" >> "$GITHUB_ENV"
+
       - name: Build APKs
         run: ./gradlew --no-daemon assembleDebug assembleRelease
 
@@ -126,3 +138,28 @@ jobs:
           git commit -q -m "Screenshots from ${GITHUB_SHA::7}"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screenshots
           echo "::notice title=screenshots::https://github.com/${{ github.repository }}/tree/ci-screenshots"
+
+  release:
+    # After every tested push to main: a public download, no sign-in needed
+    # https://github.com/<owner>/<repo>/releases/latest/download/ReceiptTranscription.apk
+    runs-on: ubuntu-latest
+    needs: [build, device-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: ReceiptTranscription-apk
+          path: apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp apk/release/app-release.apk ReceiptTranscription.apk
+          gh release create "v1.0.${{ github.run_number }}" ReceiptTranscription.apk \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest \
+            --title "Receipt Transcription 1.0.${{ github.run_number }}" \
+            --notes "Install: open this file on your Android phone (Android 7.0+) and allow installing from your browser/files app when asked. Built from ${GITHUB_SHA::7}; passed the unit tests and the emulator tests."
+          echo "::notice title=download::https://github.com/${{ github.repository }}/releases/latest/download/ReceiptTranscription.apk"
