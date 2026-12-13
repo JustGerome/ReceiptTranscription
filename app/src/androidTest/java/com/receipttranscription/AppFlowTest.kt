@@ -9,8 +9,10 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -65,6 +67,11 @@ class AppFlowTest {
         type("date", date); type("si", si); type("amount", amount)
     }
 
+    /** Taps a period in the open period menu (the title bar also shows the period's name). */
+    private fun pickPeriod(label: String) {
+        rule.onNode(hasText(label, substring = true) and hasAnyAncestor(isPopup())).performClick()
+    }
+
     @Test
     fun fullFlow() {
         rule.runOnUiThread { vm().deleteAll(); vm().selectPeriod("2026-12") }
@@ -73,7 +80,7 @@ class AppFlowTest {
         // 1. Pick the period
         rule.onNodeWithTag("period").performClick()
         shot("02_period_picker")
-        rule.onNodeWithText("December 2026", substring = true).performClick()
+        pickPeriod("December 2026")
 
         // 2. Snap/upload: a receipt photographed sideways goes to the approval screen
         val photo = File(ctx.cacheDir, "test_receipt.jpg")
@@ -129,11 +136,11 @@ class AppFlowTest {
 
         // 8. Switch period
         rule.onNodeWithTag("period").performClick()
-        rule.onNodeWithText("November 2026", substring = true).performClick()
+        pickPeriod("November 2026")
         shot("11_other_period")
         assertEquals(500.0, vm().periodTotal, 0.001)
         rule.onNodeWithTag("period").performClick()
-        rule.onNodeWithText("December 2026", substring = true).performClick()
+        pickPeriod("December 2026")
 
         // 9. Export the whole period to Excel
         rule.onNodeWithTag("menu").performClick()
