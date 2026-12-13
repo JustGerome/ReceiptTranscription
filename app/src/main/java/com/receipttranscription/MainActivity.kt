@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,6 +67,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -88,6 +94,11 @@ private val Navy = Color(0xFF1F4E78)
 private val DupRed = Color(0xFFFFE3E3)
 private val WarnRed = Color(0xFFC62828)
 private val WarnAmber = Color(0xFFB26A00)
+
+// list column widths: Date, SI, Amount
+private const val DateW = 1.1f
+private const val SiW = 1.3f
+private const val AmountW = 1f
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -215,7 +226,7 @@ private fun PeriodScreen(vm: MainViewModel) {
         val dups = vm.duplicateSis()
         Column(Modifier.padding(padding).fillMaxSize()) {
             SummaryCard(vm.period, count = periodReceipts.size, total = vm.periodTotal,
-                duplicates = periodReceipts.count { it.si in dups })
+                duplicates = periodReceipts.map { it.si }.filter { it in dups }.distinct().size)
             vm.progress?.let { (done, total) ->
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("Reading photo ${minOf(done + 1, total)} of $total…", style = MaterialTheme.typography.bodyMedium)
@@ -275,9 +286,9 @@ private fun SummaryCard(period: String, count: Int, total: Double, duplicates: I
                     modifier = Modifier.testTag("total"))
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("$count receipts", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("count"))
+                Text(if (count == 1) "1 receipt" else "$count receipts", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("count"))
                 if (duplicates > 0) {
-                    Text("$duplicates duplicate SI", color = WarnRed, style = MaterialTheme.typography.bodyMedium)
+                    Text(if (duplicates == 1) "1 SI saved twice" else "$duplicates SIs saved twice", color = WarnRed, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -287,9 +298,9 @@ private fun SummaryCard(period: String, count: Int, total: Double, duplicates: I
 @Composable
 private fun HeaderRow() {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text("Date", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-        Text("SI", Modifier.weight(1.2f), fontWeight = FontWeight.Bold)
-        Text("Amount", Modifier.weight(1f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End)
+        Text("Date", Modifier.weight(DateW), fontWeight = FontWeight.Bold)
+        Text("SI", Modifier.weight(SiW), fontWeight = FontWeight.Bold)
+        Text("Amount", Modifier.weight(AmountW), fontWeight = FontWeight.Bold, textAlign = TextAlign.End)
     }
     HorizontalDivider()
 }
@@ -302,9 +313,10 @@ private fun ReceiptRow(r: Receipt, isDuplicate: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Text(r.date, Modifier.weight(1f))
-        Text(r.si, Modifier.weight(1.2f))
-        Text(peso(r.amount), Modifier.weight(1f), textAlign = TextAlign.End)
+        val style = MaterialTheme.typography.bodyMedium
+        Text(r.date, Modifier.weight(DateW), style = style, maxLines = 1, softWrap = false)
+        Text(r.si, Modifier.weight(SiW), style = style, maxLines = 1, softWrap = false)
+        Text(peso(r.amount), Modifier.weight(AmountW), style = style, maxLines = 1, softWrap = false, textAlign = TextAlign.End)
     }
 }
 
@@ -325,13 +337,14 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
     BackHandler { vm.skipDraft() }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
                 title = {
                     Column {
                         Text(if (editing) "Edit receipt" else "Approve receipt")
                         Text(
-                            "Adding to ${Periods.label(target)}" + if (queued > 1) "  ·  ${queued - 1} more after this" else "",
+                            (if (editing) "In ${Periods.label(target)}" else "Adding to ${Periods.label(target)}") + if (queued > 1) "  ·  ${queued - 1} more after this" else "",
                             style = MaterialTheme.typography.labelMedium, color = Color(0xFFBBD3EA),
                         )
                     }
@@ -341,7 +354,7 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
         },
         bottomBar = {
             Row(
-                Modifier.fillMaxWidth().background(Color.White).padding(16.dp).imePadding(),
+                Modifier.fillMaxWidth().background(Color.White).padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedButton(onClick = { vm.skipDraft() }, modifier = Modifier.weight(1f).height(52.dp).testTag("skip")) {
@@ -365,10 +378,6 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
             OutlinedTextField(si, { si = it.filter(Char::isDigit) }, label = { Text("SI number") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth().testTag("si"))
-            OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₱)") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth().testTag("amount"))
-
             if (dupes.isNotEmpty()) {
                 val d = dupes.first()
                 Text(
@@ -377,6 +386,10 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
                     color = WarnRed,
                 )
             }
+            OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₱)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth().testTag("amount"))
+
             error?.let { Text(it, color = WarnRed) }
             if (editing) {
                 Spacer(Modifier.height(4.dp))
@@ -392,14 +405,47 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
 private fun PhotoPreview(uri: String) {
     val context = LocalContext.current
     var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    var zoomed by remember { mutableStateOf(false) }
     LaunchedEffect(uri) { bitmap = withContext(Dispatchers.IO) { loadPreview(context, Uri.parse(uri)) } }
     bitmap?.let {
         Image(
             it.asImageBitmap(),
             contentDescription = "Receipt photo",
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).background(Color(0xFFF2F2F2)).testTag("photo"),
+            modifier = Modifier.fillMaxWidth().height(200.dp).background(Color(0xFFF2F2F2))
+                .clickable { zoomed = true }.testTag("photo"),
         )
+        Text("Tap the photo to enlarge", style = MaterialTheme.typography.labelSmall, color = Color.Gray,
+            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        if (zoomed) PhotoZoom(it) { zoomed = false }
+    }
+}
+
+/** Full-screen photo: pinch to zoom, drag to move, tap to close. */
+@Composable
+private fun PhotoZoom(bitmap: Bitmap, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        var scale by remember { mutableStateOf(1f) }
+        var offset by remember { mutableStateOf(Offset.Zero) }
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 6f)
+                        offset = if (scale == 1f) Offset.Zero else offset + pan
+                    }
+                }
+                .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) }
+                .testTag("photoZoom"),
+        ) {
+            Image(
+                bitmap.asImageBitmap(), contentDescription = "Receipt photo, enlarged",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().graphicsLayer(
+                    scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y,
+                ),
+            )
+        }
     }
 }
 

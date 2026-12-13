@@ -92,6 +92,11 @@ class AppFlowTest {
         }
         rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("photo")).fetchSemanticsNodes().isNotEmpty() }
         shot("03_approval_screen")
+        rule.onNodeWithTag("photo").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("photoZoom")).fetchSemanticsNodes().isNotEmpty() }
+        shot("03b_photo_enlarged")
+        rule.onNodeWithTag("photoZoom").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("photoZoom")).fetchSemanticsNodes().isEmpty() }
         val d = vm().queue.first()
         assertEquals("12/11/2026", d.date)
         assertEquals("0000955037", d.si)
@@ -99,6 +104,7 @@ class AppFlowTest {
         assertEquals("2026-12", d.period)
         rule.onNodeWithTag("save").performClick()
         shot("04_period_with_receipt")
+        rule.onNodeWithText("1 receipt").assertExists()
 
         // 3. Manual entry appends to the same period
         addManually("12/12/2026", "0000955602", "250")
@@ -120,6 +126,7 @@ class AppFlowTest {
         rule.onNodeWithTag("save").performClick()
         shot("08_duplicate_in_list")
         assertEquals(setOf("0000955602"), vm().duplicateSis())
+        rule.onNodeWithText("1 SI saved twice").assertExists()
 
         // 6. Bad input is refused with a message
         addManually("13/45/2026", "123", "abc")
