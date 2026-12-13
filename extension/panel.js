@@ -61,6 +61,12 @@ async function openFile(file) {
       r.dupInFile = seen.has(r.si); seen.add(r.si);
       if (!r.dupInFile && !filled[r.si]) selected.add(i);
     });
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    receipts.forEach(r => {
+      const [m, d, y] = r.date.split('/').map(Number);
+      r.future = new Date(y, m - 1, d) > today;
+      if (r.future) selected.delete(r.i);
+    });
     const missing = receipts.filter(r => !r.establishment || !r.tin).length;
     $('defaults').hidden = missing === 0;
     $('fileinfo').textContent = `${file.name}: ${receipts.length} receipts` + (missing ? `, ${missing} without establishment/TIN` : '');
@@ -79,8 +85,9 @@ function render() {
   for (const r of receipts) {
     const tr = document.createElement('tr');
     const before = filled[r.si];
-    if (r.dupInFile) tr.className = 'dup'; else if (before) tr.className = 'filled';
-    const note = r.dupInFile ? '<span class="tag error">same SI twice in this file</span>'
+    if (r.dupInFile || r.future) tr.className = 'dup'; else if (before) tr.className = 'filled';
+    const note = r.future ? '<span class="tag error">dated after today: Beneficios will not accept it</span>'
+      : r.dupInFile ? '<span class="tag error">same SI twice in this file</span>'
       : before ? `<span class="tag">filled before on ${escapeHtml(before.filledAt)}</span>` : '';
     tr.innerHTML = `<td><input type="checkbox" ${selected.has(r.i) ? 'checked' : ''}></td>
       <td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.si)}${note}</td><td class="r">${peso(r.amount)}</td>`;
@@ -106,18 +113,29 @@ async function fill() {
   }));
   $('fill').disabled = true;
   $('result').className = 'small muted';
-  $('result').textContent = 'Filling…';
+  $('result').textContent = `Filling 0 of ${chosen.length}… keep this tab open.`;
+  // show progress while the page fills (10 rows per page, about a second per receipt)
+  const timer = setInterval(async () => {
+    try {
+      const [{ result: p }] = await chrome.scripting.executeScript({ target: { tabId: page.tabId }, world: 'MAIN', func: () => window.__receiptFillerProgress || null });
+      if (p) $('result').textContent = `Filling ${p.done} of ${p.of}… keep this tab open.`;
+    } catch { /* page busy */ }
+  }, 1000);
   try {
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: page.tabId }, world: 'MAIN', func: fillReceiptsInPage, args: [chosen] });
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: page.tabId }, world: 'MAIN', func: fillReceiptsInPage, args: [chosen] })
+      .finally(() => clearInterval(timer));
     if (!result.ok) throw new Error(result.error);
-    const good = result.results.filter(x => x.ok);
+    const good = result.results.filter(x => x.ok && !x.skipped);
+    const skipped = result.results.filter(x => x.skipped);
     const bad = result.results.filter(x => !x.ok);
     const today = new Date().toLocaleDateString('en-US');
     for (const x of good) { const r = chosen.find(c => c.si === x.si); filled[x.si] = { date: r.date, amount: r.amount, filledAt: today }; }
     await chrome.storage.local.set({ filled });
     $('result').className = 'small ' + (bad.length ? 'warn' : 'ok');
-    $('result').innerHTML = `Filled ${good.length} row(s). Page total: <b>${result.pageTotal ?? '?'}</b>.` +
-      (bad.length ? `<br>Please check: ${bad.map(b => escapeHtml(b.si + ' (' + b.problem + ')')).join(', ')}` : '') +
+    $('result').innerHTML = `Filled ${good.length} row(s)` + (skipped.length ? `, ${skipped.length} already in the table` : '') +
+      `. ${result.rowsInTable} rows, page total: <b>${result.pageTotal ?? '?'}</b>.` +
+      (result.removedBlank ? `<br>Removed ${result.removedBlank} blank row(s).` : '') +
+      (bad.length ? `<br>Please check: ${bad.map(b => escapeHtml(b.si + ': ' + b.problem)).join('; ')}` : '') +
       '<br>Review the table, then press SUBMIT on the page.';
     selected = new Set();
   } catch (e) {
