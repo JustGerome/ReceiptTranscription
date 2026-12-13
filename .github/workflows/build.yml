@@ -55,6 +55,18 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Decrypt real receipt photos (private test data)
+        env:
+          RECEIPTS_KEY: ${{ secrets.RECEIPTS_KEY }}
+        run: |
+          if [ -z "$RECEIPTS_KEY" ] || [ ! -f testdata/receipts.tar.gz.enc ]; then
+            echo "No RECEIPTS_KEY secret: the real-photo test will be skipped"; exit 0
+          fi
+          mkdir -p app/src/androidTest/assets
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in testdata/receipts.tar.gz.enc -pass env:RECEIPTS_KEY \
+            | tar -xz -C app/src/androidTest/assets
+          echo "Decrypted $(ls app/src/androidTest/assets/receipts | wc -l) files"
+
       - name: Run OCR test on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -67,6 +79,7 @@ jobs:
             ./gradlew --no-daemon connectedDebugAndroidTest > gradle.txt 2>&1 || (tail -60 gradle.txt; adb logcat -d > logcat.txt; adb pull /sdcard/Android/data/com.receipttranscription/files/screens screens; exit 1)
             adb logcat -d > logcat.txt
             adb pull /sdcard/Android/data/com.receipttranscription/files/screens screens || true
+            adb pull /sdcard/Android/data/com.receipttranscription/files/ocr ocr || true
 
       - name: Report test results
         if: always()
@@ -86,8 +99,19 @@ jobs:
             grep -A6 -E "What went wrong|FAILED|Exception" gradle.txt | head -25 | while read -r l; do echo "::notice title=gradle::$l"; done
           fi
           if [ -f logcat.txt ]; then
-            grep -E "OcrAccuracy|FATAL EXCEPTION|AndroidRuntime" logcat.txt | head -20 | while read -r l; do echo "::notice title=logcat::$l"; done
+            grep -E "OcrAccuracy: SUMMARY|FATAL EXCEPTION|AndroidRuntime: (FATAL|Process)" logcat.txt | head -20 | while read -r l; do echo "::notice title=logcat::$l"; done
           fi
+
+      - name: Encrypt the real-photo OCR report
+        if: always()
+        env:
+          RECEIPTS_KEY: ${{ secrets.RECEIPTS_KEY }}
+        run: |
+          [ -d ocr ] && [ -n "$RECEIPTS_KEY" ] || exit 0
+          [ -f ocr/summary.txt ] && echo "::notice title=real receipts OCR::$(cat ocr/summary.txt)"
+          mkdir -p screens
+          tar -cz ocr | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:RECEIPTS_KEY -out screens/ocr_report.tar.gz.enc
+          rm -rf ocr
 
       - name: Publish screenshots to the ci-screenshots branch
         if: always()

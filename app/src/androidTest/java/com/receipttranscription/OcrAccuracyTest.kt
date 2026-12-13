@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 /**
  * Runs the real on-device OCR on receipt images.
@@ -52,24 +53,40 @@ class OcrAccuracyTest {
         assertEquals(120.00, r.amount!!, 0.001)
     }
 
+    /**
+     * Runs every local/decrypted receipt photo through the app's OCR and writes a report
+     * (expected vs read, plus the raw OCR text) to the app's external files dir, "ocr/".
+     * CI encrypts that report before publishing it; only the summary line is public.
+     */
     @Test
     fun realReceiptPhotos(): Unit = runBlocking {
         val files = testAssets.list("receipts")?.toList().orEmpty()
         assumeTrue("no local receipt photos", "expected.csv" in files)
         val expected = testAssets.open("receipts/expected.csv").bufferedReader().readLines().drop(1)
             .map { it.split(",") }
+        val outDir = File(ctx.getExternalFilesDir(null), "ocr").apply { deleteRecursively(); mkdirs() }
         val ocr = ReceiptOcr(ctx)
         var dateOk = 0; var siOk = 0; var amountOk = 0; var allOk = 0
+        val report = StringBuilder("file,expected_date,expected_si,expected_amount,got_date,got_si,got_amount,rotation,ms,result\n")
+        val texts = StringBuilder()
         expected.forEach { (_, date, si, amount, file) ->
             val bmp = testAssets.open("receipts/$file").use { BitmapFactory.decodeStream(it) }
-            val r = ocr.read(bmp)
+            val t0 = System.currentTimeMillis()
+            val res = ocr.readDetailed(bmp)
+            val ms = System.currentTimeMillis() - t0
+            val r = res.parsed
             val d = r.date == date
             val s = r.si == si
             val a = r.amount != null && kotlin.math.abs(r.amount!! - amount.toDouble()) < 0.005
             if (d) dateOk++; if (s) siOk++; if (a) amountOk++; if (d && s && a) allOk++
-            Log.i("OcrAccuracy", "$file expected=$date|$si|$amount got=${r.date}|${r.si}|${r.amount} ${if (d && s && a) "OK" else "MISS"}")
+            report.append("$file,$date,$si,$amount,${r.date},${r.si},${r.amount},${res.rotation},$ms,${if (d && s && a) "OK" else "MISS"}\n")
+            texts.append("===== $file (rotation ${res.rotation})\n").append(res.text).append("\n")
         }
         val n = expected.size
-        Log.i("OcrAccuracy", "SUMMARY n=$n date=$dateOk si=$siOk amount=$amountOk all=$allOk")
+        val summary = "n=$n all=$allOk date=$dateOk si=$siOk amount=$amountOk"
+        File(outDir, "report.csv").writeText(report.toString())
+        File(outDir, "ocr_text.txt").writeText(texts.toString())
+        File(outDir, "summary.txt").writeText(summary)
+        Log.i("OcrAccuracy", "SUMMARY $summary")
     }
 }

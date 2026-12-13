@@ -13,6 +13,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+data class OcrResult(val parsed: ParsedReceipt, val text: String, val rotation: Int)
+
 /** Runs on-device OCR on a receipt photo and parses Date, SI and Amount from it. */
 class ReceiptOcr(private val context: Context) {
 
@@ -27,13 +29,16 @@ class ReceiptOcr(private val context: Context) {
      * Receipts are often photographed sideways, so the text may run in any direction.
      * Try each rotation until all three fields are found, keeping the best result.
      */
-    suspend fun read(bitmap: Bitmap): ParsedReceipt {
-        var best = ParsedReceipt()
+    suspend fun read(bitmap: Bitmap): ParsedReceipt = readDetailed(bitmap).parsed
+
+    /** Like [read], also giving the OCR text and rotation the result came from. */
+    suspend fun readDetailed(bitmap: Bitmap): OcrResult {
+        var best = OcrResult(ParsedReceipt(), "", 0)
         for (rotation in intArrayOf(0, 90, 270, 180)) {
             val text = recognize(InputImage.fromBitmap(bitmap, rotation))
             val parsed = ReceiptParser.parse(text)
-            if (parsed.foundCount > best.foundCount) best = parsed
-            if (best.isComplete) break
+            if (parsed.foundCount > best.parsed.foundCount || best.text.isEmpty()) best = OcrResult(parsed, text, rotation)
+            if (best.parsed.isComplete) break
         }
         return best
     }
