@@ -29,7 +29,7 @@ class OcrAccuracyTest {
     private val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
 
     @Test
-    fun syntheticReceipt() = runBlocking {
+    fun syntheticReceipt(): Unit = runBlocking {
         val lines = listOf(
             "SALES INVOICE",
             "Date: 12/11/2026       Time: 17:47:52",
@@ -53,7 +53,7 @@ class OcrAccuracyTest {
     }
 
     @Test
-    fun realReceiptPhotos() = runBlocking {
+    fun realReceiptPhotos(): Unit = runBlocking {
         val files = testAssets.list("receipts")?.toList().orEmpty()
         assumeTrue("no local receipt photos", "expected.csv" in files)
         val expected = testAssets.open("receipts/expected.csv").bufferedReader().readLines().drop(1)
