@@ -74,4 +74,34 @@ class ReceiptParserTest {
     @Test fun bareSiFallback() {
         assertEquals("0000954813", ReceiptParser.parse("12/11/2026\n0000954813\nPhp200.00").si)
     }
+
+    @Test
+    fun ocrMisreadsFromRealPhotos() {
+        // values in their own column, away from the labels; spaced and garbled numbers
+        val text = """
+            Date: 12/1 1/2026
+            8.I.# G000955602
+            Total (incl. VAT)
+            VATable Sales
+            VAT Amount
+            Php66.90 Php1, 000. 00
+            Php-0, 00
+            Phpl,000.00
+            Php892. 86
+            Php107. 14
+            Date Isaued : 01/20/2027
+        """.trimIndent()
+        val r = ReceiptParser.parse(text)
+        assertEquals("12/11/2026", r.date)
+        assertEquals("0000955602", r.si)
+        assertEquals(1000.0, r.amount!!, 0.001)
+    }
+
+    @Test
+    fun totalIsTheAmountWithItsVatPartPrinted() {
+        val r = ReceiptParser.parse("Total (incl. VAT)\nPhp1,339.29\nPhp1,500.00\nPhp160.71\nPhp66.70\nS.I.* 0000955019")
+        assertEquals(1500.0, r.amount!!, 0.001)
+        assertEquals("0000955019", r.si)
+        assertEquals("0000955564", ReceiptParser.parse("57# 000955564").si)
+    }
 }
