@@ -8,8 +8,8 @@ import java.util.zip.ZipInputStream
 
 class ExporterTest {
     private val receipts = listOf(
-        Receipt(1, "12/12/2026", "0000955602", 250.0),
-        Receipt(2, "12/11/2026", "0000955037", 120.0),
+        Receipt(1, "12/12/2026", "0000955602", 250.0, "2026-12"),
+        Receipt(2, "12/11/2026", "0000955037", 120.0, "2026-12"),
     )
 
     @Test fun csvSortedWithTotal() {
@@ -20,7 +20,7 @@ class ExporterTest {
     }
 
     @Test fun xlsxHasAllParts() {
-        val bytes = ByteArrayOutputStream().also { Exporter.xlsx(receipts, it) }.toByteArray()
+        val bytes = ByteArrayOutputStream().also { Exporter.xlsx(receipts, it, "December 2026") }.toByteArray()
         val names = mutableMapOf<String, String>()
         ZipInputStream(bytes.inputStream()).use { z ->
             while (true) {
@@ -32,6 +32,7 @@ class ExporterTest {
         val sheet = names.getValue("xl/worksheets/sheet1.xml")
         assertTrue(sheet.contains("0000955037"))
         assertTrue(sheet.contains("<f>SUM(C2:C3)</f>"))
-        assertTrue(sheet.contains("<v>46367</v>")) // 12/11/2026 as an Excel date
+        assertTrue(sheet.contains("<v>46367</v>"))
+        assertTrue(names.getValue("xl/workbook.xml").contains("name=\"December 2026\"")) // 12/11/2026 as an Excel date
     }
 }

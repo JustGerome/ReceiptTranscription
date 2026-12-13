@@ -24,7 +24,7 @@ object Exporter {
         append(",TOTAL,").append(String.format(Locale.US, "%.2f", receipts.sumOf { it.amount })).append("\r\n")
     }
 
-    fun xlsx(receipts: List<Receipt>, out: OutputStream) {
+    fun xlsx(receipts: List<Receipt>, out: OutputStream, sheetName: String = "Receipts") {
         val rows = sorted(receipts)
         ZipOutputStream(out).use { zip ->
             fun put(name: String, content: String) {
@@ -34,7 +34,7 @@ object Exporter {
             }
             put("[Content_Types].xml", CONTENT_TYPES)
             put("_rels/.rels", ROOT_RELS)
-            put("xl/workbook.xml", WORKBOOK)
+            put("xl/workbook.xml", workbook(sheetName))
             put("xl/_rels/workbook.xml.rels", WORKBOOK_RELS)
             put("xl/styles.xml", STYLES)
             put("xl/worksheets/sheet1.xml", sheet(rows))
@@ -86,8 +86,11 @@ object Exporter {
         """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"""
     private const val ROOT_RELS =
         """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"""
-    private const val WORKBOOK =
-        """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Receipts" sheetId="1" r:id="rId1"/></sheets></workbook>"""
+    /** Excel sheet names: max 31 characters, none of : \\ / ? * [ ] */
+    private fun workbook(sheetName: String): String {
+        val name = escape(sheetName.replace(Regex("""[:\\/?*\[\]]"""), " ").take(31).ifBlank { "Receipts" })
+        return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="$name" sheetId="1" r:id="rId1"/></sheets></workbook>"""
+    }
     private const val WORKBOOK_RELS =
         """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"""
 

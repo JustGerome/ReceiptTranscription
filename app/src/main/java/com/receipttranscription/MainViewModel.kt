@@ -8,13 +8,16 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
+import java.util.Locale
 
-/** One receipt waiting for the person to check what was read before it is saved. */
+/** One receipt waiting for the person to approve what was read before it is saved. */
 data class Draft(
+    val period: String,          // the period it will be added to
     val editingId: Long? = null, // set when editing a saved receipt
     val date: String = "",
     val si: String = "",
     val amount: String = "",
+    val photo: String? = null,   // uri of the photo it was read from
     val note: String? = null,    // e.g. "Couldn't read the SI"
 )
 
@@ -25,34 +28,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var receipts by mutableStateOf(store.load())
         private set
+    var period by mutableStateOf(Periods.current())
+        private set
     var queue by mutableStateOf(listOf<Draft>())
         private set
     var progress by mutableStateOf<Pair<Int, Int>?>(null) // (done, total) while reading photos
         private set
 
+    /** Receipts of the selected period. */
+    val periodReceipts: List<Receipt> get() = receipts.filter { it.period == period }
+    val periodTotal: Double get() = periodReceipts.sumOf { it.amount }
     val total: Double get() = receipts.sumOf { it.amount }
 
+    /** Periods to choose from: those holding receipts, plus recent months, newest first. */
+    fun periods(): List<String> =
+        (receipts.map { it.period } + Periods.recent() + period).distinct().sortedDescending()
+
+    fun selectPeriod(p: String) { period = p }
+
+    /** SIs saved more than once, across all periods (a receipt must not be claimed twice). */
     fun duplicateSis(): Set<String> =
         receipts.groupingBy { it.si }.eachCount().filterValues { it > 1 }.keys
 
-    /** Reads each photo in turn and queues a draft for each one to be checked. */
+    /** Reads each photo in turn and queues a draft for the selected period. */
     fun readPhotos(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        val target = period
         viewModelScope.launch {
             progress = 0 to uris.size
             uris.forEachIndexed { i, uri ->
                 val parsed = runCatching { ocr.read(uri) }.getOrDefault(ParsedReceipt())
-                queue = queue + parsed.toDraft()
+                queue = queue + parsed.toDraft(target, uri.toString())
                 progress = (i + 1) to uris.size
             }
             progress = null
         }
     }
 
-    fun newManual() { queue = queue + Draft() }
+    fun newManual() { queue = queue + Draft(period = period) }
 
     fun edit(r: Receipt) {
-        queue = listOf(Draft(r.id, r.date, r.si, formatAmount(r.amount))) + queue
+        queue = listOf(Draft(r.period, r.id, r.date, r.si, formatAmount(r.amount))) + queue
     }
 
     /** Saves the first draft in the queue. Returns an error to show, or null when saved. */
@@ -64,9 +80,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (si.isEmpty()) return "Enter the SI number"
         if (amount == null || amount <= 0) return "Enter the amount"
         receipts = if (d.editingId != null) {
-            receipts.map { if (it.id == d.editingId) it.copy(date = date, si = si, amount = amount) else it }
+            receipts.map {
+                if (it.id == d.editingId) it.copy(date = date, si = si, amount = amount, period = d.period) else it
+            }
         } else {
-            receipts + Receipt(System.currentTimeMillis() + receipts.size, date, si, amount)
+            receipts + Receipt(System.currentTimeMillis() + receipts.size, date, si, amount, d.period)
         }
         store.save(receipts)
         queue = queue.drop(1)
@@ -81,30 +99,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         queue = queue.drop(1)
     }
 
+    fun deletePeriod(p: String) {
+        receipts = receipts.filterNot { it.period == p }
+        store.save(receipts)
+    }
+
     fun deleteAll() {
         receipts = emptyList()
         store.save(receipts)
     }
 
-    /** Other saved receipts with this SI, so the review dialog can warn about a duplicate. */
+    /** Other saved receipts with this SI, in any period, so the approval screen can warn. */
     fun existingWithSi(si: String, exceptId: Long?): List<Receipt> =
         if (si.isBlank()) emptyList() else receipts.filter { it.si == si.trim() && it.id != exceptId }
 
-    private fun ParsedReceipt.toDraft(): Draft {
+    private fun ParsedReceipt.toDraft(target: String, photo: String): Draft {
         val missing = buildList {
             if (date == null) add("date")
             if (si == null) add("SI")
             if (amount == null) add("amount")
         }
         return Draft(
+            period = target,
             date = date.orEmpty(),
             si = si.orEmpty(),
             amount = amount?.let { formatAmount(it) }.orEmpty(),
+            photo = photo,
             note = if (missing.isEmpty()) null else "Couldn't read the ${missing.joinToString(", ")}. Please type it in.",
         )
     }
 
     companion object {
-        fun formatAmount(a: Double): String = String.format(java.util.Locale.US, "%.2f", a)
+        fun formatAmount(a: Double): String = String.format(Locale.US, "%.2f", a)
     }
 }

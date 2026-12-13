@@ -19,7 +19,7 @@ Every push to `main` builds the app on GitHub:
 2. Under **Artifacts**, download `ReceiptTranscription-apk` (you need to be signed in to GitHub).
 3. Unzip it and copy `app-release.apk` to your phone, open it and allow "Install unknown apps".
 
-Requires Android 8.0 or newer.
+Requires Android 7.0 or newer.
 
 The release APK is signed with a debug key so it installs directly. Before publishing on Google Play,
 create your own keystore and set it in `app/build.gradle.kts`.

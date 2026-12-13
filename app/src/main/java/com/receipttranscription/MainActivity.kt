@@ -2,14 +2,19 @@ package com.receipttranscription
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,13 +26,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,6 +58,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -65,13 +76,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 
 private val Navy = Color(0xFF1F4E78)
 private val DupRed = Color(0xFFFFE3E3)
+private val WarnRed = Color(0xFFC62828)
+private val WarnAmber = Color(0xFFB26A00)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,7 +95,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Navy)) {
-                ReceiptsScreen()
+                App()
             }
         }
     }
@@ -90,12 +106,23 @@ private fun peso(a: Double): String =
         minimumFractionDigits = 2; maximumFractionDigits = 2
     }.format(a)
 
+@Composable
+fun App(vm: MainViewModel = viewModel()) {
+    val draft = vm.queue.firstOrNull()
+    if (draft != null) {
+        ApprovalScreen(vm, draft)
+    } else {
+        PeriodScreen(vm)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReceiptsScreen(vm: MainViewModel = viewModel()) {
+private fun PeriodScreen(vm: MainViewModel) {
     val context = LocalContext.current
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var periodMenuOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -105,29 +132,58 @@ fun ReceiptsScreen(vm: MainViewModel = viewModel()) {
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         vm.readPhotos(uris)
     }
+    val periodReceipts = vm.periodReceipts
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Receipts") },
+                title = {
+                    Box {
+                        Row(
+                            Modifier.clickable { periodMenuOpen = true }.testTag("period"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text("Period", style = MaterialTheme.typography.labelSmall, color = Color(0xFFBBD3EA))
+                                Text(Periods.label(vm.period))
+                            }
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose period")
+                        }
+                        DropdownMenu(expanded = periodMenuOpen, onDismissRequest = { periodMenuOpen = false }) {
+                            vm.periods().forEach { p ->
+                                val n = vm.receipts.count { it.period == p }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            Periods.label(p) + if (n > 0) "  ($n)" else "",
+                                            fontWeight = if (p == vm.period) FontWeight.Bold else FontWeight.Normal,
+                                        )
+                                    },
+                                    onClick = { vm.selectPeriod(p); periodMenuOpen = false },
+                                )
+                            }
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Navy, titleContentColor = Color.White, actionIconContentColor = Color.White,
+                    containerColor = Navy, titleContentColor = Color.White,
+                    actionIconContentColor = Color.White,
                 ),
                 actions = {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.testTag("menu")) {
                         Icon(Icons.Default.MoreVert, contentDescription = "More")
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text("Export to Excel (.xlsx)") }, onClick = {
-                            menuOpen = false; share(context, vm.receipts, excel = true)
+                        DropdownMenuItem(text = { Text("Export period to Excel (.xlsx)") }, onClick = {
+                            menuOpen = false; share(context, periodReceipts, vm.period, excel = true)
                         })
-                        DropdownMenuItem(text = { Text("Export to CSV") }, onClick = {
-                            menuOpen = false; share(context, vm.receipts, excel = false)
+                        DropdownMenuItem(text = { Text("Export period to CSV") }, onClick = {
+                            menuOpen = false; share(context, periodReceipts, vm.period, excel = false)
                         })
                         DropdownMenuItem(text = { Text("Add manually") }, onClick = {
                             menuOpen = false; vm.newManual()
                         })
-                        DropdownMenuItem(text = { Text("Delete all receipts") }, onClick = {
+                        DropdownMenuItem(text = { Text("Delete this period's receipts") }, onClick = {
                             menuOpen = false; confirmClear = true
                         })
                     }
@@ -145,20 +201,21 @@ fun ReceiptsScreen(vm: MainViewModel = viewModel()) {
                         cameraUri = uri.toString()
                         camera.launch(uri)
                     },
-                    modifier = Modifier.weight(1f).height(52.dp),
-                ) { Text("Scan receipt") }
+                    modifier = Modifier.weight(1f).height(52.dp).testTag("scan"),
+                ) { Text("Snap photo") }
                 OutlinedButton(
                     onClick = {
                         gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
-                    modifier = Modifier.weight(1f).height(52.dp),
-                ) { Text("From gallery") }
+                    modifier = Modifier.weight(1f).height(52.dp).testTag("upload"),
+                ) { Text("Upload") }
             }
         },
     ) { padding ->
         val dups = vm.duplicateSis()
         Column(Modifier.padding(padding).fillMaxSize()) {
-            SummaryCard(count = vm.receipts.size, total = vm.total, duplicates = dups.size)
+            SummaryCard(vm.period, count = periodReceipts.size, total = vm.periodTotal,
+                duplicates = periodReceipts.count { it.si in dups })
             vm.progress?.let { (done, total) ->
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("Reading photo ${minOf(done + 1, total)} of $total…", style = MaterialTheme.typography.bodyMedium)
@@ -168,11 +225,11 @@ fun ReceiptsScreen(vm: MainViewModel = viewModel()) {
                     )
                 }
             }
-            if (vm.receipts.isEmpty()) {
+            if (periodReceipts.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        "No receipts yet.\nScan a receipt or pick photos from your gallery. " +
-                            "Date, SI and Amount are read automatically for you to check.",
+                        "No receipts in ${Periods.label(vm.period)} yet.\n\n" +
+                            "Snap a photo or upload receipts. Date, SI and Amount are read for you to approve.",
                         textAlign = TextAlign.Center,
                         color = Color.Gray,
                     )
@@ -180,7 +237,7 @@ fun ReceiptsScreen(vm: MainViewModel = viewModel()) {
             } else {
                 HeaderRow()
                 LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(Exporter.sorted(vm.receipts), key = { it.id }) { r ->
+                    items(Exporter.sorted(periodReceipts), key = { it.id }) { r ->
                         ReceiptRow(r, isDuplicate = r.si in dups) { vm.edit(r) }
                         HorizontalDivider(color = Color(0xFFEAEAEA))
                     }
@@ -189,44 +246,38 @@ fun ReceiptsScreen(vm: MainViewModel = viewModel()) {
         }
     }
 
-    vm.queue.firstOrNull()?.let { draft ->
-        ReviewDialog(
-            draft = draft,
-            queued = vm.queue.size,
-            existing = { si -> vm.existingWithSi(si, draft.editingId) },
-            onSave = vm::saveDraft,
-            onSkip = vm::skipDraft,
-            onDelete = { id -> vm.delete(id) },
-        )
-    }
-
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Delete all receipts?") },
-            text = { Text("This removes all ${vm.receipts.size} saved receipts from the app. Export them first if you need them.") },
-            confirmButton = { TextButton(onClick = { vm.deleteAll(); confirmClear = false }) { Text("Delete all") } },
+            title = { Text("Delete ${Periods.label(vm.period)}?") },
+            text = {
+                Text("This removes the ${periodReceipts.size} receipts of this period from the app. " +
+                    "Export them first if you need them.")
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.deletePeriod(vm.period); confirmClear = false }) { Text("Delete") }
+            },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
     }
 }
 
 @Composable
-private fun SummaryCard(count: Int, total: Double, duplicates: Int) {
+private fun SummaryCard(period: String, count: Int, total: Double, duplicates: Int) {
     Card(
         Modifier.fillMaxWidth().padding(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFEFF4FA)),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Total", style = MaterialTheme.typography.labelLarge, color = Color.Gray)
+                Text("${Periods.label(period)} total", style = MaterialTheme.typography.labelLarge, color = Color.Gray)
                 Text(peso(total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                     modifier = Modifier.testTag("total"))
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text("$count receipts", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("count"))
                 if (duplicates > 0) {
-                    Text("$duplicates duplicate SI", color = Color(0xFFC62828), style = MaterialTheme.typography.bodyMedium)
+                    Text("$duplicates duplicate SI", color = WarnRed, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -257,64 +308,128 @@ private fun ReceiptRow(r: Receipt, isDuplicate: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** One screen to approve what was read: the photo on top, the parsed fields below. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReviewDialog(
-    draft: Draft,
-    queued: Int,
-    existing: (String) -> List<Receipt>,
-    onSave: (Draft) -> String?,
-    onSkip: () -> Unit,
-    onDelete: (Long) -> Unit,
-) {
+private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
     // Re-key the fields on each new draft so they start from what was read
     var date by remember(draft) { mutableStateOf(draft.date) }
     var si by remember(draft) { mutableStateOf(draft.si) }
     var amount by remember(draft) { mutableStateOf(draft.amount) }
+    var target by remember(draft) { mutableStateOf(draft.period) }
     var error by remember(draft) { mutableStateOf<String?>(null) }
     val editing = draft.editingId != null
-    val dupes = existing(si)
+    val dupes = vm.existingWithSi(si, draft.editingId)
+    val dateMonth = Periods.ofDate(date.trim())
+    val queued = vm.queue.size
 
-    AlertDialog(
-        onDismissRequest = {},
-        title = {
-            Text(if (editing) "Edit receipt" else if (queued > 1) "Check receipt ($queued left)" else "Check receipt")
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                draft.note?.let { Text(it, color = Color(0xFFB26A00)) }
-                OutlinedTextField(date, { date = it }, label = { Text("Date (MM/DD/YYYY)") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("date"))
-                OutlinedTextField(si, { si = it.filter(Char::isDigit) }, label = { Text("SI number") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().testTag("si"))
-                OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₱)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth().testTag("amount"))
-                if (dupes.isNotEmpty()) {
-                    Text(
-                        "SI ${si.trim()} is already saved (${dupes.first().date}, ${peso(dupes.first().amount)}). " +
-                            "Skip it if this is the same receipt.",
-                        color = Color(0xFFC62828),
-                    )
-                }
-                error?.let { Text(it, color = Color(0xFFC62828)) }
-                if (editing) {
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(onClick = { onDelete(draft.editingId!!) }) {
-                        Text("Delete this receipt", color = Color(0xFFC62828))
+    BackHandler { vm.skipDraft() }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(if (editing) "Edit receipt" else "Approve receipt")
+                        Text(
+                            "Adding to ${Periods.label(target)}" + if (queued > 1) "  ·  ${queued - 1} more after this" else "",
+                            style = MaterialTheme.typography.labelMedium, color = Color(0xFFBBD3EA),
+                        )
                     }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Navy, titleContentColor = Color.White),
+            )
+        },
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth().background(Color.White).padding(16.dp).imePadding(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(onClick = { vm.skipDraft() }, modifier = Modifier.weight(1f).height(52.dp).testTag("skip")) {
+                    Text(if (editing) "Cancel" else "Skip")
                 }
+                Button(
+                    onClick = { error = vm.saveDraft(draft.copy(date = date, si = si, amount = amount, period = target)) },
+                    modifier = Modifier.weight(1f).height(52.dp).testTag("save"),
+                ) { Text(if (editing) "Save" else "Approve") }
             }
         },
-        confirmButton = {
-            Button(onClick = { error = onSave(draft.copy(date = date, si = si, amount = amount)) },
-                modifier = Modifier.testTag("save")) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onSkip, modifier = Modifier.testTag("skip")) { Text(if (editing) "Cancel" else "Skip") }
-        },
-    )
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            draft.photo?.let { PhotoPreview(it) }
+            draft.note?.let { Text(it, color = WarnAmber) }
+            OutlinedTextField(date, { date = it }, label = { Text("Date (MM/DD/YYYY)") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("date"))
+            OutlinedTextField(si, { si = it.filter(Char::isDigit) }, label = { Text("SI number") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth().testTag("si"))
+            OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₱)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth().testTag("amount"))
+
+            if (dupes.isNotEmpty()) {
+                val d = dupes.first()
+                Text(
+                    "SI ${si.trim()} is already saved in ${Periods.label(d.period)} (${d.date}, ${peso(d.amount)}). " +
+                        "Skip it if this is the same receipt.",
+                    color = WarnRed,
+                )
+            }
+            if (dateMonth != null && dateMonth != target) {
+                Text("This receipt is dated in ${Periods.label(dateMonth)}, not ${Periods.label(target)}.", color = WarnAmber)
+                TextButton(onClick = { target = dateMonth }, modifier = Modifier.testTag("movePeriod")) {
+                    Text("Add to ${Periods.label(dateMonth)} instead")
+                }
+            }
+            error?.let { Text(it, color = WarnRed) }
+            if (editing) {
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = { vm.delete(draft.editingId!!) }) {
+                    Text("Delete this receipt", color = WarnRed)
+                }
+            }
+        }
+    }
 }
+
+@Composable
+private fun PhotoPreview(uri: String) {
+    val context = LocalContext.current
+    var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(uri) { bitmap = withContext(Dispatchers.IO) { loadPreview(context, Uri.parse(uri)) } }
+    bitmap?.let {
+        Image(
+            it.asImageBitmap(),
+            contentDescription = "Receipt photo",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).background(Color(0xFFF2F2F2)).testTag("photo"),
+        )
+    }
+}
+
+private fun loadPreview(context: Context, uri: Uri): Bitmap? = runCatching {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1200) sample *= 2
+    val bmp = resolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: return null
+    val degrees = resolver.openInputStream(uri)?.use {
+        when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    } ?: 0f
+    if (degrees == 0f) bmp
+    else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(degrees) }, true)
+}.getOrNull()
 
 private fun newCameraUri(context: Context): Uri {
     val dir = File(context.cacheDir, "camera").apply { mkdirs() }
@@ -322,15 +437,17 @@ private fun newCameraUri(context: Context): Uri {
     return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 }
 
-private fun share(context: Context, receipts: List<Receipt>, excel: Boolean) {
+private fun share(context: Context, receipts: List<Receipt>, period: String, excel: Boolean) {
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val file = File(dir, if (excel) "Receipts.xlsx" else "Receipts.csv")
-    if (excel) file.outputStream().use { Exporter.xlsx(receipts, it) } else file.writeText(Exporter.csv(receipts))
+    val file = File(dir, "Receipts_$period." + if (excel) "xlsx" else "csv")
+    if (excel) file.outputStream().use { Exporter.xlsx(receipts, it, Periods.label(period)) }
+    else file.writeText(Exporter.csv(receipts))
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = if (excel) "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" else "text/csv"
         putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "Receipts – ${Periods.label(period)}")
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(send, "Export receipts"))
+    context.startActivity(Intent.createChooser(send, "Export ${Periods.label(period)}"))
 }

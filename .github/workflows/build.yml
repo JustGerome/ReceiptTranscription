@@ -34,9 +34,11 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
 
   device-test:
-    # Boots an Android emulator and runs the on-device OCR test
+    # Boots an Android emulator, runs the OCR test and taps through the app taking screenshots
     runs-on: ubuntu-latest
     needs: build
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
 
@@ -62,8 +64,9 @@ jobs:
           disable-animations: true
           script: |
             adb logcat -c || true
-            ./gradlew --no-daemon connectedDebugAndroidTest > gradle.txt 2>&1 || (tail -60 gradle.txt; adb logcat -d > logcat.txt; exit 1)
+            ./gradlew --no-daemon connectedDebugAndroidTest > gradle.txt 2>&1 || (tail -60 gradle.txt; adb logcat -d > logcat.txt; adb pull /sdcard/Android/data/com.receipttranscription/files/screens screens; exit 1)
             adb logcat -d > logcat.txt
+            adb pull /sdcard/Android/data/com.receipttranscription/files/screens screens || true
 
       - name: Report test results
         if: always()
@@ -85,3 +88,16 @@ jobs:
           if [ -f logcat.txt ]; then
             grep -E "OcrAccuracy|FATAL EXCEPTION|AndroidRuntime" logcat.txt | head -20 | while read -r l; do echo "::notice title=logcat::$l"; done
           fi
+
+      - name: Publish screenshots to the ci-screenshots branch
+        if: always()
+        run: |
+          [ -d screens ] || exit 0
+          cd screens
+          git init -q -b ci-screenshots
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screenshots from ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screenshots
+          echo "::notice title=screenshots::https://github.com/${{ github.repository }}/tree/ci-screenshots"
