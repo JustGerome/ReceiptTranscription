@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
@@ -109,7 +110,8 @@ class AppFlowTest {
         addManually("11/28/2026", "0000954000", "500")
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("movePeriod")).fetchSemanticsNodes().isNotEmpty() }
         shot("06_wrong_month_warning")
-        rule.onNodeWithTag("movePeriod").performClick()
+        rule.onNodeWithTag("movePeriod").performScrollTo().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Adding to November 2026", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("save").performClick()
         assertEquals(370.0, vm().periodTotal, 0.001)
         assertEquals(1, vm().receipts.count { it.period == "2026-11" })
@@ -131,7 +133,7 @@ class AppFlowTest {
         // 7. Edit, then delete the duplicate
         rule.onAllNodes(hasText("0000955602")).onFirst().performClick()
         shot("10_edit")
-        rule.onNodeWithText("Delete this receipt").performClick()
+        rule.onNodeWithText("Delete this receipt").performScrollTo().performClick()
         assertEquals(370.0, vm().periodTotal, 0.001)
 
         // 8. Switch period
