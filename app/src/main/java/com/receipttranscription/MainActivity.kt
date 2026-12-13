@@ -316,11 +316,10 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
     var date by remember(draft) { mutableStateOf(draft.date) }
     var si by remember(draft) { mutableStateOf(draft.si) }
     var amount by remember(draft) { mutableStateOf(draft.amount) }
-    var target by remember(draft) { mutableStateOf(draft.period) }
+    val target = draft.period
     var error by remember(draft) { mutableStateOf<String?>(null) }
     val editing = draft.editingId != null
     val dupes = vm.existingWithSi(si, draft.editingId)
-    val dateMonth = Periods.ofDate(date.trim())
     val queued = vm.queue.size
 
     BackHandler { vm.skipDraft() }
@@ -377,12 +376,6 @@ private fun ApprovalScreen(vm: MainViewModel, draft: Draft) {
                         "Skip it if this is the same receipt.",
                     color = WarnRed,
                 )
-            }
-            if (dateMonth != null && dateMonth != target) {
-                Text("This receipt is dated in ${Periods.label(dateMonth)}, not ${Periods.label(target)}.", color = WarnAmber)
-                TextButton(onClick = { target = dateMonth }, modifier = Modifier.testTag("movePeriod")) {
-                    Text("Add to ${Periods.label(dateMonth)} instead")
-                }
             }
             error?.let { Text(it, color = WarnRed) }
             if (editing) {

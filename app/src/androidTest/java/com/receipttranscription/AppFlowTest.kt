@@ -106,15 +106,12 @@ class AppFlowTest {
         rule.onNodeWithTag("save").performClick()
         assertEquals(370.0, vm().periodTotal, 0.001)
 
-        // 4. A receipt dated in another month: warned, and moved with one tap
+        // 4. A receipt from last month is filed in the selected period, whatever its date
         addManually("11/28/2026", "0000954000", "500")
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("movePeriod")).fetchSemanticsNodes().isNotEmpty() }
-        shot("06_wrong_month_warning")
-        rule.onNodeWithTag("movePeriod").performScrollTo().performClick()
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Adding to November 2026", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        shot("06_last_month_receipt")
         rule.onNodeWithTag("save").performClick()
-        assertEquals(370.0, vm().periodTotal, 0.001)
-        assertEquals(1, vm().receipts.count { it.period == "2026-11" })
+        assertEquals(870.0, vm().periodTotal, 0.001)
+        assertEquals("2026-12", vm().receipts.single { it.si == "0000954000" }.period)
 
         // 5. The same SI in any period is warned about, and shown in red if saved anyway
         addManually("12/12/2026", "0000955602", "250")
@@ -134,13 +131,13 @@ class AppFlowTest {
         rule.onAllNodes(hasText("0000955602")).onFirst().performClick()
         shot("10_edit")
         rule.onNodeWithText("Delete this receipt").performScrollTo().performClick()
-        assertEquals(370.0, vm().periodTotal, 0.001)
+        assertEquals(870.0, vm().periodTotal, 0.001)
 
         // 8. Switch period
         rule.onNodeWithTag("period").performClick()
         pickPeriod("November 2026")
-        shot("11_other_period")
-        assertEquals(500.0, vm().periodTotal, 0.001)
+        shot("11_other_period_empty")
+        assertEquals(0.0, vm().periodTotal, 0.001)
         rule.onNodeWithTag("period").performClick()
         pickPeriod("December 2026")
 
